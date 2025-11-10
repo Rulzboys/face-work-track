@@ -1,15 +1,15 @@
 import { useState, useEffect } from "react";
-import { ArrowLeft, Camera, CheckCircle, AlertCircle } from "lucide-react";
-
-// Mock useFaceIO hook untuk demo
-const useFaceIO = () => ({
-  enrollFace: async (data) => {
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    return { facialId: `face_${Date.now()}` };
-  },
-  isLoading: false,
-  error: null,
-});
+import { useFaceIO } from "../hooks/useFaceIO";
+import { db } from "@/firebase/firebaseConfig";
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  addDoc,
+  updateDoc,
+  doc,
+} from "firebase/firestore";
 
 const RegisterFace = () => {
   const {
@@ -21,8 +21,7 @@ const RegisterFace = () => {
   const [alreadyRegistered, setAlreadyRegistered] = useState(false);
   const [userName, setUserName] = useState("");
   const [userEmail, setUserEmail] = useState("");
-  const [userId] = useState(`user_${Date.now()}`);
-  const [showSuccess, setShowSuccess] = useState(false);
+  const [userId] = useState(`user_${Date.now()}`); // Temporary user ID
 
   useEffect(() => {
     checkExistingRegistration();
@@ -30,9 +29,12 @@ const RegisterFace = () => {
 
   const checkExistingRegistration = async () => {
     try {
-      // Mock check - replace with actual Firebase query
-      const registered = false; // Removed localStorage check
-      setAlreadyRegistered(registered);
+      const q = query(
+        collection(db, "face_data"),
+        where("user_id", "==", userId)
+      );
+      const querySnapshot = await getDocs(q);
+      setAlreadyRegistered(!querySnapshot.empty);
     } catch (error) {
       console.error("Error checking registration:", error);
     }
@@ -47,17 +49,53 @@ const RegisterFace = () => {
     setIsRegistering(true);
 
     try {
+      // FaceIO enrollment with liveness detection
       const userInfo = await enrollFace({
         userId: userId,
         name: userName,
         email: userEmail,
       });
 
-      // Mock Firebase save (localStorage removed)
-      setShowSuccess(true);
+      // Store FaceIO data in Firestore
+      const faceDescriptor = {
+        faceId: userInfo.facialId,
+        timestamp: Date.now(),
+      };
+
+      const faceData = {
+        user_id: userId,
+        name: userName,
+        email: userEmail || "",
+        face_descriptor: faceDescriptor,
+        registered_at: new Date().toISOString(),
+      };
+
+      if (alreadyRegistered) {
+        // Update existing face data
+        const q = query(
+          collection(db, "face_data"),
+          where("user_id", "==", userId)
+        );
+        const querySnapshot = await getDocs(q);
+
+        if (!querySnapshot.empty) {
+          const docRef = doc(db, "face_data", querySnapshot.docs[0].id);
+          await updateDoc(docRef, faceData);
+        }
+
+        alert("✅ Data wajah Anda telah diperbarui dengan FaceIO.");
+      } else {
+        // Insert new face data
+        await addDoc(collection(db, "face_data"), faceData);
+        alert("✅ Wajah Anda telah terdaftar dengan liveness detection.");
+      }
+
+      // Store userId in localStorage for demo
+      localStorage.setItem("demo_user_id", userId);
+
       setTimeout(() => {
         window.location.href = "/attendance";
-      }, 2000);
+      }, 1500);
     } catch (error) {
       console.error("Registration error:", error);
       alert(error.message || "Gagal mendaftarkan wajah. Silakan coba lagi.");
@@ -68,89 +106,63 @@ const RegisterFace = () => {
 
   if (faceIOLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50 to-slate-50">
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-gray-50 via-blue-50 to-gray-50">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-4 border-blue-600 border-t-transparent mx-auto"></div>
-          <p className="mt-6 text-slate-600 font-medium">
-            Memuat FaceIO SDK...
-          </p>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
+          <p className="mt-4 text-gray-600">Memuat FaceIO SDK...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-slate-50 transition-colors duration-300">
+    <div className="min-h-screen bg-gradient-to-br from-gray-50 via-blue-50 to-gray-50">
       <div className="container mx-auto px-4 py-8 max-w-4xl">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6">
-          <button
-            onClick={() => window.history.back()}
-            className="flex items-center gap-2 text-slate-600 hover:text-slate-900 transition-colors group"
+        <button
+          onClick={() => window.history.back()}
+          className="mb-6 flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors"
+        >
+          <svg
+            className="w-5 h-5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
           >
-            <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
-            <span className="font-medium">Kembali</span>
-          </button>
-        </div>
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M10 19l-7-7m0 0l7-7m-7 7h18"
+            />
+          </svg>
+          Kembali
+        </button>
 
-        {/* Main Card */}
-        <div className="bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-200 transition-colors duration-300">
-          {/* Header Section */}
-          <div className="relative bg-gradient-to-r from-blue-600 to-blue-700 p-8">
-            <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHZpZXdCb3g9IjAgMCA2MCA2MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4xIj48cGF0aCBkPSJNMzYgMzRjMC0yLjIxLTEuNzktNC00LTRzLTQgMS43OS00IDQgMS43OSA0IDQgNCA0LTEuNzkgNC00eiIvPjwvZz48L2c+PC9zdmc+')] opacity-20"></div>
-            <div className="relative">
-              <div className="flex items-center gap-3 mb-3">
-                <div className="p-3 bg-white/20 rounded-xl backdrop-blur-sm">
-                  <Camera className="w-8 h-8 text-white" />
-                </div>
-                <div>
-                  <h1 className="text-3xl font-bold text-white">
-                    {alreadyRegistered
-                      ? "Perbarui Data Wajah"
-                      : "Daftarkan Wajah"}
-                  </h1>
-                </div>
-              </div>
-              <p className="text-blue-100 text-lg">
-                {alreadyRegistered
-                  ? "Ambil foto baru untuk memperbarui data wajah Anda"
-                  : "Isi data dan ambil foto wajah Anda untuk sistem absensi"}
-              </p>
-            </div>
+        <div className="bg-white rounded-xl shadow-lg overflow-hidden">
+          <div className="p-6 border-b border-gray-200">
+            <h1 className="text-2xl font-bold text-gray-900">
+              {alreadyRegistered ? "Perbarui Data Wajah" : "Daftarkan Wajah"}
+            </h1>
+            <p className="text-gray-600 mt-1">
+              {alreadyRegistered
+                ? "Ambil foto baru untuk memperbarui data wajah Anda"
+                : "Isi data dan ambil foto wajah Anda untuk sistem absensi"}
+            </p>
           </div>
 
-          <div className="p-8 space-y-6">
-            {/* Success Message */}
-            {showSuccess && (
-              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 animate-in fade-in slide-in-from-top-4">
-                <div className="flex items-center gap-3">
-                  <CheckCircle className="w-6 h-6 text-emerald-600" />
-                  <div>
-                    <p className="text-emerald-800 font-semibold">Berhasil!</p>
-                    <p className="text-emerald-700 text-sm">
-                      Mengalihkan ke halaman absensi...
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Error Message */}
+          <div className="p-6 space-y-6">
             {faceIOError && (
-              <div className="bg-red-50 border border-red-200 rounded-xl p-4">
-                <div className="flex items-center gap-3">
-                  <AlertCircle className="w-6 h-6 text-red-600" />
-                  <p className="text-red-800">{faceIOError}</p>
-                </div>
+              <div className="bg-red-50 border border-red-200 rounded-lg p-4">
+                <p className="text-red-800 text-sm">{faceIOError}</p>
               </div>
             )}
 
             {/* Form Input */}
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div>
                 <label
                   htmlFor="name"
-                  className="block text-sm font-semibold text-slate-700 mb-2"
+                  className="block text-sm font-medium text-gray-700 mb-2"
                 >
                   Nama Lengkap <span className="text-red-500">*</span>
                 </label>
@@ -160,7 +172,7 @@ const RegisterFace = () => {
                   value={userName}
                   onChange={(e) => setUserName(e.target.value)}
                   placeholder="Masukkan nama lengkap"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all text-slate-900 placeholder:text-slate-400"
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
                   disabled={isRegistering}
                 />
               </div>
@@ -168,7 +180,7 @@ const RegisterFace = () => {
               <div>
                 <label
                   htmlFor="email"
-                  className="block text-sm font-semibold text-slate-700 mb-2"
+                  className="block text-sm font-medium text-gray-700 mb-2"
                 >
                   Email (Opsional)
                 </label>
@@ -177,95 +189,88 @@ const RegisterFace = () => {
                   type="email"
                   value={userEmail}
                   onChange={(e) => setUserEmail(e.target.value)}
-                  placeholder="contoh@email.com"
-                  className="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all text-slate-900 placeholder:text-slate-400"
+                  placeholder="Masukkan email (opsional)"
+                  className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
                   disabled={isRegistering}
                 />
               </div>
             </div>
 
-            {/* Info Card */}
-            <div className="bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-6">
-              <h3 className="font-bold text-slate-900 mb-4 flex items-center gap-3 text-lg">
-                <div className="p-2 bg-blue-600 rounded-lg">
-                  <CheckCircle className="w-5 h-5 text-white" />
-                </div>
+            <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+              <h3 className="font-semibold text-gray-900 mb-2 flex items-center gap-2">
+                <svg
+                  className="w-5 h-5 text-blue-600"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth={2}
+                    d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
                 FaceIO Liveness Detection
               </h3>
-              <ul className="space-y-3 text-slate-700">
-                <li className="flex items-start gap-3">
-                  <span className="text-blue-600 font-bold mt-1">•</span>
-                  <span>
-                    Pastikan wajah Anda terlihat jelas di tengah frame
-                  </span>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="text-blue-600 font-bold mt-1">•</span>
-                  <span>Gunakan pencahayaan yang cukup dan merata</span>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="text-blue-600 font-bold mt-1">•</span>
-                  <span>Ikuti instruksi gerakan untuk liveness detection</span>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="text-blue-600 font-bold mt-1">•</span>
-                  <span>Lepas kacamata atau topi jika diminta</span>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="text-blue-600 font-bold mt-1">•</span>
-                  <span>Pastikan hanya satu wajah dalam frame kamera</span>
-                </li>
+              <ul className="text-sm text-gray-700 space-y-1">
+                <li>• Pastikan wajah Anda terlihat jelas</li>
+                <li>• Gunakan pencahayaan yang cukup</li>
+                <li>• Ikuti instruksi gerakan untuk liveness detection</li>
+                <li>• Lepas kacamata atau topi jika diminta</li>
+                <li>• Pastikan hanya satu wajah dalam frame</li>
               </ul>
             </div>
 
-            {/* Register Button */}
-            <div className="flex justify-center pt-4">
+            <div className="flex justify-center">
               <button
                 onClick={handleRegister}
                 disabled={isRegistering || !!faceIOError || !userName.trim()}
-                className="w-full max-w-md bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:from-slate-400 disabled:to-slate-500 disabled:cursor-not-allowed text-white font-bold px-8 py-4 rounded-xl transition-all transform hover:scale-[1.02] active:scale-[0.98] shadow-lg hover:shadow-xl disabled:shadow-none flex items-center justify-center gap-3 text-lg"
+                className="w-full max-w-md bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed text-white font-semibold px-6 py-3 rounded-lg transition-colors flex items-center justify-center gap-2"
               >
                 {isRegistering ? (
                   <>
-                    <div className="animate-spin rounded-full h-6 w-6 border-3 border-white border-t-transparent"></div>
-                    <span>Memproses FaceIO...</span>
+                    <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div>
+                    Memproses FaceIO...
                   </>
                 ) : (
                   <>
-                    <Camera className="w-6 h-6" />
-                    <span>
-                      {alreadyRegistered
-                        ? "Update Wajah dengan FaceIO"
-                        : "Daftar dengan FaceIO"}
-                    </span>
+                    <svg
+                      className="w-5 h-5"
+                      fill="none"
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                      />
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+                      />
+                    </svg>
+                    {alreadyRegistered
+                      ? "Update Wajah dengan FaceIO"
+                      : "Daftar dengan FaceIO"}
                   </>
                 )}
               </button>
             </div>
 
-            {/* Footer Text */}
-            <div className="text-center pt-4 border-t border-slate-200">
-              <p className="text-sm text-slate-500 flex items-center justify-center gap-2">
-                <CheckCircle className="w-4 h-4" />
-                Sistem menggunakan FaceIO dengan liveness detection untuk
-                keamanan maksimal
-              </p>
-            </div>
+            <p className="text-xs text-gray-500 text-center">
+              Sistem menggunakan FaceIO dengan liveness detection untuk keamanan
+              maksimal
+            </p>
           </div>
-        </div>
-
-        {/* Additional Info */}
-        <div className="mt-6 text-center">
-          <p className="text-sm text-slate-600">
-            Data wajah Anda akan dienkripsi dan disimpan dengan aman
-          </p>
         </div>
       </div>
     </div>
   );
 };
 
-// Main App Component
-export default function App() {
-  return <RegisterFace />;
-}
+export default RegisterFace;
